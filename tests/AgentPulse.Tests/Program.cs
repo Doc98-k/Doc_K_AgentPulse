@@ -394,6 +394,36 @@ void AssertNear(double actual, double expected, double tol, string name)
         Assert(ClaudeHookInstaller.Uninstall(hookHome) && !ClaudeHookInstaller.IsInstalled(hookHome), "ClaudeHookInstaller uninstalls cleanly");
         Assert(File.ReadAllText(claudeSettingsPath, Encoding.UTF8).Contains("echo MY_BAR"), "ClaudeHookInstaller restores original user statusLine on uninstall");
 
+        // Stale hook detection & auto-repair + offline claude-statusline-latest.json + Auto Pro $22 baseline + 1-sample calibration
+        var staleExe = Path.Combine(tmpDir, "missing-old.exe");
+        var freshExe = Path.Combine(tmpDir, "AgentPulse.exe");
+        File.WriteAllText(freshExe, "stub");
+        File.WriteAllText(claudeSettingsPath, $"{{\"statusLine\":{{\"type\":\"command\",\"command\":\"\\\"{staleExe.Replace("\\", "\\\\")}\\\" --statusline-forward --then-b64 ZWNobw==\"}}}}", Encoding.UTF8);
+        Assert(!ClaudeHookInstaller.IsInstalled(hookHome, verifyTargetExists: true), "Stale deleted statusLine executable is NOT treated as linked");
+        var repaired = ClaudeHookInstaller.RepairStaleHookIfNeeded(freshExe, hookHome);
+        Assert(repaired is { Ok: true, Chained: true } && ClaudeHookInstaller.IsInstalled(hookHome, verifyTargetExists: true) && File.ReadAllText(claudeSettingsPath, Encoding.UTF8).Contains("--then-b64 ZWNobw=="), "RepairStaleHookIfNeeded re-links valid EXE while preserving chained command");
+
+        var offlineDir = Path.Combine(tmpDir, "offlineclaude");
+        Directory.CreateDirectory(offlineDir);
+        var offCachePath = Path.Combine(offlineDir, "quota-cache.json");
+        var offStatusPath = Path.Combine(offlineDir, "claude-statusline-latest.json");
+        var offWh = new WarehouseStore(Path.Combine(offlineDir, "wh.json"));
+        var offClaudeHome = Path.Combine(tmpDir, "offchome");
+        Directory.CreateDirectory(Path.Combine(offClaudeHome, ".claude", "projects", "p1"));
+        var offJsonl = Path.Combine(offClaudeHome, ".claude", "projects", "p1", "s1.jsonl");
+        File.WriteAllText(offJsonl, $"{{\"type\":\"assistant\",\"timestamp\":\"{DateTimeOffset.UtcNow.AddMinutes(-10):o}\",\"requestId\":\"r_o1\",\"message\":{{\"id\":\"m_o1\",\"model\":\"claude-opus-4-7\",\"usage\":{{\"input_tokens\":1000000,\"cache_read_input_tokens\":2000000,\"output_tokens\":200000}}}}}}\n", Encoding.UTF8);
+        using (var offTailer = new LogTailerService(offWh, offClaudeHome, offCachePath))
+        {
+            offTailer.PollFiles(fullInitialScan: true);
+            var estCard = offTailer.BuildUnifiedAgentQuotas(new AppSettingsState(), offTailer.GetLiveState(new AppSettingsState()).Sessions).First(c => c.AgentId == "claude");
+            Assert(estCard.FiveHour.IsEstimated && (estCard.FiveHour.Detail?.Contains("$22 cap") ?? false), "Claude Auto uncalibrated baseline uses Pro $22/5h scale");
+
+            File.WriteAllText(offStatusPath, $"{{\"session_id\":\"cs_off\",\"rate_limits\":{{\"five_hour\":{{\"used_percentage\":44.0,\"resets_at\":{DateTimeOffset.UtcNow.AddHours(2).ToUnixTimeSeconds()}}},\"seven_day\":{{\"used_percentage\":27.0,\"resets_at\":{DateTimeOffset.UtcNow.AddDays(4).ToUnixTimeSeconds()}}}}}}}", Encoding.UTF8);
+            offTailer.PollFiles(fullInitialScan: false);
+            var liveCard = offTailer.BuildUnifiedAgentQuotas(new AppSettingsState(), offTailer.GetLiveState(new AppSettingsState()).Sessions).First(c => c.AgentId == "claude");
+            Assert(!liveCard.FiveHour.IsEstimated && Math.Abs((liveCard.FiveHour.RemainingPercent ?? 0) - 56.0) < 0.2 && Math.Abs((liveCard.Weekly.RemainingPercent ?? 0) - 73.0) < 0.2, "Offline claude-statusline-latest.json hydrates live Claude 5h/7d quotas and calibrates after 1 sample");
+        }
+
         // Legacy settings with DemoMode:true & Language:'zh' loads cleanly
         var legDir = Path.Combine(tmpDir, "leg");
         Directory.CreateDirectory(legDir);

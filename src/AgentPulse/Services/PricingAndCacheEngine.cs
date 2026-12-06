@@ -13,6 +13,7 @@ public sealed class PricingAndCacheEngine
         // Anthropic Claude (specific newer tiers & context limits BEFORE general prefixes)
         new("opus-5", 5.0, 25.0, 0.10, 1.25, 2.00, false, 1_000_000),
         new("sonnet-5", 3.0, 15.0, 0.10, 1.25, 2.00, false, 1_000_000),
+        new("opus-4-7", 5.0, 25.0, 0.10, 1.25, 2.00, false, 1_000_000),
         new("opus-4-6", 5.0, 25.0, 0.10, 1.25, 2.00, false, 1_000_000),
         new("opus-4-5", 5.0, 25.0, 0.10, 1.25, 2.00, false, 200_000),
         new("opus-4", 15.0, 75.0, 0.10, 1.25, 2.00, false, 200_000),

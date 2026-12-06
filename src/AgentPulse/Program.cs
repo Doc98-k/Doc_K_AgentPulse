@@ -42,6 +42,10 @@ public static class Program
         }
 
         var storage = new StoragePaths(dataDirOverride);
+        if (!headless)
+        {
+            try { ClaudeHookInstaller.RepairStaleHookIfNeeded(Environment.ProcessPath); } catch { }
+        }
         var warehouse = new WarehouseStore(storage.WarehousePath);
         var keyStore = new DpapiKeyStore(storage.DataDirectory);
         using var tailer = new LogTailerService(warehouse, quotaCachePath: storage.QuotaCachePath);
@@ -98,11 +102,19 @@ public static class Program
             try
             {
                 var storage = new StoragePaths();
+                try
+                {
+                    var tmp = storage.ClaudeStatusLineLatestPath + $".{Environment.ProcessId}.tmp";
+                    File.WriteAllText(tmp, stdinPayload, Encoding.UTF8);
+                    File.Move(tmp, storage.ClaudeStatusLineLatestPath, overwrite: true);
+                }
+                catch { }
+
                 int port = 17420;
                 if (File.Exists(storage.ActivePortPath) && int.TryParse(File.ReadAllText(storage.ActivePortPath).Trim(), out var p) && p is >= 1024 and <= 65535)
                     port = p;
 
-                using var http = new HttpClient { Timeout = TimeSpan.FromMilliseconds(450) };
+                using var http = new HttpClient { Timeout = TimeSpan.FromMilliseconds(1000) };
                 using var content = new StringContent(stdinPayload, Encoding.UTF8, "application/json");
                 _ = http.PostAsync($"http://127.0.0.1:{port}/api/hooks/claude", content).GetAwaiter().GetResult();
             }

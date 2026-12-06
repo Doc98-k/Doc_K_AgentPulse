@@ -12,7 +12,23 @@ public static class ClaudeHookInstaller
 {
     public sealed record InstallResult(bool Ok, string Message, bool Chained, string? BackupPath);
 
-    public static bool IsInstalled(string? userHome = null)
+    public static string? ExtractHookExecutablePath(string? command)
+    {
+        if (string.IsNullOrWhiteSpace(command)) return null;
+        var idx = command.IndexOf("--statusline-forward", StringComparison.OrdinalIgnoreCase);
+        if (idx < 0) return null;
+        var head = command[..idx].Trim();
+        if (head.Length >= 2 && head.StartsWith('"') && head.EndsWith('"'))
+            head = head[1..^1];
+        else if (head.StartsWith('"'))
+        {
+            int endQuote = head.IndexOf('"', 1);
+            if (endQuote > 1) head = head[1..endQuote];
+        }
+        return string.IsNullOrWhiteSpace(head) ? null : head;
+    }
+
+    public static bool IsInstalled(string? userHome = null, bool verifyTargetExists = false)
     {
         var home = userHome ?? Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
         var path = Path.Combine(home, ".claude", "settings.json");
@@ -21,11 +37,47 @@ public static class ClaudeHookInstaller
         {
             var node = JsonNode.Parse(File.ReadAllText(path, Encoding.UTF8));
             var cmd = node?["statusLine"]?["command"]?.GetValue<string>() ?? "";
-            return cmd.Contains("--statusline-forward", StringComparison.OrdinalIgnoreCase);
+            if (!cmd.Contains("--statusline-forward", StringComparison.OrdinalIgnoreCase))
+                return false;
+            if (!verifyTargetExists)
+                return true;
+            var exePath = ExtractHookExecutablePath(cmd);
+            return !string.IsNullOrWhiteSpace(exePath) && File.Exists(exePath);
         }
         catch
         {
             return false;
+        }
+    }
+
+    public static InstallResult? RepairStaleHookIfNeeded(string? currentExePath, string? userHome = null)
+    {
+        if (string.IsNullOrWhiteSpace(currentExePath) || !File.Exists(currentExePath))
+            return null;
+        if (Path.GetFileName(currentExePath).Equals("dotnet.exe", StringComparison.OrdinalIgnoreCase))
+            return null;
+
+        var home = userHome ?? Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        var path = Path.Combine(home, ".claude", "settings.json");
+        if (!File.Exists(path)) return null;
+        try
+        {
+            var node = JsonNode.Parse(File.ReadAllText(path, Encoding.UTF8));
+            var cmd = node?["statusLine"]?["command"]?.GetValue<string>() ?? "";
+            if (!cmd.Contains("--statusline-forward", StringComparison.OrdinalIgnoreCase))
+                return null;
+
+            var targetExe = ExtractHookExecutablePath(cmd);
+            bool staleMissing = string.IsNullOrWhiteSpace(targetExe) || !File.Exists(targetExe);
+            bool legacyName = !string.IsNullOrWhiteSpace(targetExe) && targetExe.Contains("[Doc_K]", StringComparison.OrdinalIgnoreCase);
+            if (!staleMissing && !legacyName)
+                return null;
+
+            return Install(currentExePath, home);
+        }
+        catch
+        {
+            return null;
         }
     }
 

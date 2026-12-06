@@ -19,12 +19,14 @@ public sealed class LogTailerService : IDisposable
 {
     private readonly string _userHome;
     private readonly string? _quotaCachePath;
+    private readonly string? _claudeStatusLinePath;
     private readonly string _resolvedGrokRoot;
     private readonly WarehouseStore _warehouse;
     private readonly ContextExtractorService _contextExtractor;
     private readonly object _stateLock = new();
     private readonly object _pollGate = new();
     private DateTimeOffset _lastQuotaCacheWriteUtc = DateTimeOffset.MinValue;
+    private DateTime _lastClaudeStatusLineWriteUtc = DateTime.MinValue;
 
     private readonly Dictionary<string, TailCursor> _cursors = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, AgentSessionState> _sessions = new(StringComparer.OrdinalIgnoreCase);
@@ -60,6 +62,9 @@ public sealed class LogTailerService : IDisposable
         _warehouse = warehouse;
         _userHome = userHome ?? Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
         _quotaCachePath = quotaCachePath;
+        _claudeStatusLinePath = string.IsNullOrWhiteSpace(quotaCachePath)
+            ? null
+            : Path.Combine(Path.GetDirectoryName(quotaCachePath) ?? string.Empty, "claude-statusline-latest.json");
         _resolvedGrokRoot = ResolveGrokRoot();
         _contextExtractor = new ContextExtractorService(_userHome);
         LoadQuotaCache();
@@ -137,6 +142,8 @@ public sealed class LogTailerService : IDisposable
             filesToScan.Add(dirty);
 
         var cutoff = fullInitialScan ? DateTimeOffset.UtcNow.AddDays(-7) : DateTimeOffset.UtcNow.AddMinutes(-15);
+
+        PollOfflineClaudeStatusLineFile();
 
         // 1. Claude Code
         var claudeProjects = Path.Combine(_userHome, ".claude", "projects");
@@ -1715,10 +1722,10 @@ public sealed class LogTailerService : IDisposable
             weeklyAnchors = new Dictionary<string, DateTimeOffset>(_weeklyResetAnchors, StringComparer.OrdinalIgnoreCase);
             foreach (var kv in _claudeCapSamples)
             {
-                if (kv.Value.Count >= 3)
+                if (kv.Value.Count >= 1)
                 {
                     var sorted = kv.Value.OrderBy(x => x).ToList();
-                    calibratedClaudeCaps[kv.Key] = sorted[sorted.Count / 2];
+                    calibratedClaudeCaps[kv.Key] = sorted.Count == 1 ? sorted[0] : sorted[sorted.Count / 2];
                 }
             }
             foreach (var entry in _rollingTurnLedger.Values)
@@ -1914,7 +1921,7 @@ public sealed class LogTailerService : IDisposable
                 Local7dTurns = turns7dByAgent.GetValueOrDefault("claude"),
                 Local7dApiEqUsd = Math.Round(cost7dByAgent.GetValueOrDefault("claude"), 3),
                 SupportsOneClickHook = connected && !string.Equals(rawPlan, "API", StringComparison.OrdinalIgnoreCase),
-                HookConfigured = ClaudeHookInstaller.IsInstalled(_userHome),
+                HookConfigured = ClaudeHookInstaller.IsInstalled(_userHome, verifyTargetExists: true),
                 QuotaObservedAtUtc = obsAt,
                 FiveHour = fh,
                 Weekly = wk
@@ -2147,12 +2154,29 @@ public sealed class LogTailerService : IDisposable
         };
     }
 
+    private void PollOfflineClaudeStatusLineFile()
+    {
+        if (string.IsNullOrWhiteSpace(_claudeStatusLinePath) || !File.Exists(_claudeStatusLinePath))
+            return;
+        try
+        {
+            var mtime = File.GetLastWriteTimeUtc(_claudeStatusLinePath);
+            if (mtime <= _lastClaudeStatusLineWriteUtc)
+                return;
+            var rawJson = File.ReadAllText(_claudeStatusLinePath, Encoding.UTF8);
+            _lastClaudeStatusLineWriteUtc = mtime;
+            if (!string.IsNullOrWhiteSpace(rawJson))
+                IngestClaudeHookJson(rawJson);
+        }
+        catch { }
+    }
+
     private static (double Cap5hUsd, double Cap7dUsd) GetDefaultPlanBudgets(string agent, string rawPlan)
     {
         var p = (rawPlan ?? "").ToLowerInvariant();
         return agent switch
         {
-            "claude" => p.Contains("20x") ? (350.0, 2400.0) : p.Contains("pro") && !p.Contains("max") ? (25.0, 175.0) : (100.0, 700.0),
+            "claude" => p.Contains("20x") ? (350.0, 2400.0) : (p.Contains("max") || p.Contains("5x")) ? (100.0, 700.0) : (22.0, 160.0),
             "codex" => p.Contains("200") || p.Contains("500") ? (120.0, 900.0) : p.Contains("plus") ? (30.0, 210.0) : (60.0, 420.0),
             "antigravity" => p.Contains("ultra") ? (250.0, 1800.0) : (80.0, 560.0),
             "grok" => p.Contains("heavy") ? (150.0, 1050.0) : (50.0, 350.0),

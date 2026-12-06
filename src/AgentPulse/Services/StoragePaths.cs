@@ -18,6 +18,7 @@ public sealed class StoragePaths
     public string WarehousePath => Path.Combine(DataDirectory, "warehouse.json");
     public string QuotaCachePath => Path.Combine(DataDirectory, "quota-cache.json");
     public string ActivePortPath => Path.Combine(DataDirectory, "active-port.txt");
+    public string ClaudeStatusLineLatestPath => Path.Combine(DataDirectory, "claude-statusline-latest.json");
 
     public StoragePaths(string? overrideDataDir = null)
     {
