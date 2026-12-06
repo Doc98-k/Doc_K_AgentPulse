@@ -1,0 +1,35 @@
+# Build outputs
+bin/
+obj/
+dist/
+out/
+publish/
+publish*/
+
+# Compiled binaries
+*.exe
+*.dll
+*.pdb
+*.nupkg
+*.snupkg
+*.zip
+*.tar.gz
+
+# User-specific Visual Studio / JetBrains / IDE files
+.vs/
+.vscode/
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+.idea/
+
+# Runtime telemetry & test outputs
+AgentPulseData/
+data/
+portable.flag
+TestResults/
+*.log
+*.tmp
+.DS_Store
+Thumbs.db

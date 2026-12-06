@@ -1,0 +1,237 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>AgentPulse</title>
+  <link rel="icon" type="image/svg+xml" href="/icon.svg" />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <!-- COMPACT FLOATING MONITOR MODE -->
+  <div id="compactShell" class="compact-shell hidden" aria-label="Compact Agent Monitor"></div>
+
+  <!-- FULL DESKTOP MODE -->
+  <header class="topbar" id="fullTopbar">
+    <div class="brand-group">
+      <div class="brand-emblem-wrap" title="AgentPulse">
+        <img class="brand-svg" src="/icon.svg" width="28" height="28" alt="AgentPulse" />
+        <span class="pulse-dot mini-live" id="sseStatusDot" title="SSE Live"></span>
+      </div>
+      <div>
+        <div class="brand-title">AgentPulse <span class="badge-ver" id="appVerBadge">v1.1.0</span></div>
+        <div class="brand-sub" id="hostMeta">Initializing...</div>
+      </div>
+    </div>
+
+    <div class="discovery-strip" id="discoveryStrip"></div>
+
+    <div class="controls-group">
+      <div class="billing-switch" id="billingSwitch" data-billing="Subscription" role="radiogroup" aria-label="Billing Mode">
+        <span class="bs-thumb" aria-hidden="true"></span>
+        <button type="button" class="bs-opt active" id="bsSub" data-mode="Subscription" role="radio" aria-checked="true" data-i18n="billing_sub_short">구독</button>
+        <button type="button" class="bs-opt" id="bsApi" data-mode="ApiPayg" role="radio" aria-checked="false" data-i18n="billing_api_short">API 종량제</button>
+      </div>
+      <button class="pill-btn" id="btnPrivacyMask" title="Privacy Mask (Ctrl+Shift+M)">🔒 마스킹 ON</button>
+      <select class="select-input lang-select" id="langSelect" aria-label="Language">
+        <option value="en">EN · English</option>
+        <option value="es">ES · Español</option>
+        <option value="ja">JA · 日本語</option>
+        <option value="ko">KO · 한국어</option>
+        <option value="mn">MN · Монгол</option>
+        <option value="ru">RU · Русский</option>
+        <option value="zh-CN">ZH-CN · 简体中文</option>
+        <option value="zh-TW">ZH-TW · 繁體中文 (台灣)</option>
+      </select>
+      <button class="pill-btn help-btn" id="btnHelpGuide" title="Usage Guide &amp; Activation Conditions" aria-label="Help">?</button>
+      <button class="pill-btn compact-toggle-btn" id="btnCompactMode" title="Compact Mode">◧ 간략화</button>
+    </div>
+  </header>
+
+  <!-- UNIFIED TOP SUBSCRIPTION QUOTA STRIP (5h / Weekly across Claude, Codex, Antigravity) -->
+  <section id="quotaTopStrip" class="quota-top-strip" aria-label="Unified Subscription Quotas"></section>
+
+  <div id="onboardingBanner" class="onboarding-banner hidden"></div>
+
+  <nav class="tab-bar" id="fullTabBar" role="tablist" aria-label="AgentPulse Navigation">
+    <button class="tab-btn active" id="tabbtn-main" role="tab" aria-selected="true" aria-controls="tab-main" data-tab="main" data-i18n="tab_main">메인 에이전트</button>
+    <button class="tab-btn" id="tabbtn-sub" role="tab" aria-selected="false" aria-controls="tab-sub" data-tab="sub" data-i18n="tab_sub">서브 에이전트</button>
+    <button class="tab-btn" id="tabbtn-cot" role="tab" aria-selected="false" aria-controls="tab-cot" data-tab="cot" data-i18n="tab_cot">실시간 사고 스트림 (CoT)</button>
+    <button class="tab-btn" id="tabbtn-cache" role="tab" aria-selected="false" aria-controls="tab-cache" data-tab="cache" data-i18n="tab_cache">캐시 &amp; 비용 분석</button>
+    <button class="tab-btn" id="tabbtn-local" role="tab" aria-selected="false" aria-controls="tab-local" data-tab="local" data-i18n="tab_local">로컬 LLM &amp; GPU/RAM</button>
+    <button class="tab-btn" id="tabbtn-modules" role="tab" aria-selected="false" aria-controls="tab-modules" data-tab="modules" data-i18n="tab_modules">스킬 · 플러그인 · MCP</button>
+    <button class="tab-btn" id="tabbtn-keys" role="tab" aria-selected="false" aria-controls="tab-keys" data-tab="keys" data-i18n="tab_keys">API 잔액 · Hooks 설정</button>
+  </nav>
+
+  <main class="container" id="fullMainContainer">
+    <!-- TAB 1: MAIN AGENTS -->
+    <section id="tab-main" class="tab-panel active" role="tabpanel" aria-labelledby="tabbtn-main">
+      <div class="kpi-grid" id="kpiGrid"></div>
+
+      <div class="two-col">
+        <div class="card">
+          <div class="card-header">
+            <h3 data-i18n="recent_ws_title">최근 작업 프로젝트 · 경로 (최신순)</h3>
+            <span class="muted" id="recentWsHint"></span>
+          </div>
+          <div id="recentWorkspacesList" class="stack-list"></div>
+        </div>
+
+        <div class="card trend-card">
+          <div class="card-header">
+            <div class="inline-actions" style="gap:8px">
+              <h3 data-i18n="trend_title">주간 토큰 · 캐시 추이 (7일)</h3>
+              <div class="trend-tabs" id="trendViewTabs">
+                <button type="button" class="trend-tab active" data-tview="eff" data-i18n="trend_tab_eff">효율 % · 절감$</button>
+                <button type="button" class="trend-tab" data-tview="vol" data-i18n="trend_tab_vol">토큰 · 비용$</button>
+                <button type="button" class="trend-tab" data-tview="agent" data-i18n="trend_tab_agent">에이전트별</button>
+              </div>
+            </div>
+            <span class="muted" id="weeklySummaryText"></span>
+          </div>
+          <div id="weeklyLegend" class="chart-legend"></div>
+          <div id="weeklyChart" class="bar-chart"></div>
+          <div id="weeklyFooter" class="trend-footer"></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <h3 data-i18n="main_roster_title">메인 에이전트 · 패밀리별 실시간 관제</h3>
+          <span class="muted" id="mainRosterStats"></span>
+        </div>
+        <div id="mainFamilyHost" class="family-list"></div>
+      </div>
+    </section>
+
+    <!-- TAB 2: SUBAGENTS (COMPLETELY SEPARATE SPACE) -->
+    <section id="tab-sub" class="tab-panel" role="tabpanel" aria-labelledby="tabbtn-sub">
+      <div class="kpi-grid" id="subKpiGrid"></div>
+      <div class="card">
+        <div class="card-header">
+          <h3 data-i18n="sub_roster_title">서브 에이전트 · 파견 계층 및 실행 컨텍스트</h3>
+          <span class="muted" id="subRosterStats"></span>
+        </div>
+        <div id="subFamilyHost" class="family-list"></div>
+      </div>
+    </section>
+
+    <!-- TAB 3: LIVE COT STREAM -->
+    <section id="tab-cot" class="tab-panel" role="tabpanel" aria-labelledby="tabbtn-cot">
+      <div class="card">
+        <div class="card-header">
+          <h3 data-i18n="cot_stream_title">실시간 사고(CoT) 스트림 · 4상태 투명 관제</h3>
+          <div class="inline-actions">
+            <select id="cotAgentFilter" class="select-input">
+              <option value="ALL">전체 에이전트</option>
+            </select>
+            <button class="pill-btn" id="btnPauseCot">⏸ 일시정지</button>
+          </div>
+        </div>
+        <p class="hint-line" data-i18n="cot_honesty_note">
+          프런티어 클로즈드 API는 요약문(Summary) 또는 암호화 토큰 수(Hidden Reasoning)만 제공하며, 로컬 LLM은 SSE 탭 프록시 활성화 시 토큰 단위 Raw CoT를 중계합니다.
+        </p>
+        <div id="cotStreamList" class="cot-feed"></div>
+      </div>
+    </section>
+
+    <!-- TAB 4: CACHE & COST -->
+    <section id="tab-cache" class="tab-panel" role="tabpanel" aria-labelledby="tabbtn-cache">
+      <div class="card">
+        <div class="card-header">
+          <h3 data-i18n="cache_daily_title">일간 토큰 · 캐시 적중률 · 순 절감액(쓰기 할증 차감)</h3>
+        </div>
+        <div id="dailyTableWrap" class="table-wrap"></div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <h3 data-i18n="cache_bust_title">캐시 버스트(Cache-Bust) &amp; 5분 TTL 절벽 경보 이력</h3>
+        </div>
+        <div id="cacheBustList" class="stack-list"></div>
+      </div>
+    </section>
+
+    <!-- TAB 5: LOCAL LLM & HARDWARE -->
+    <section id="tab-local" class="tab-panel" role="tabpanel" aria-labelledby="tabbtn-local">
+      <div class="two-col">
+        <div class="card">
+          <div class="card-header">
+            <h3 data-i18n="gpu_title">PC 시스템 RAM &amp; GPU VRAM 상태</h3>
+          </div>
+          <div id="gpuSummaryList" class="stack-list"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <h3 data-i18n="tap_proxy_title">선택형 로컬 LLM SSE 탭 프록시 (Raw CoT + KV 캐시)</h3>
+            <button class="pill-btn" id="btnToggleProxy">프록시 켜기</button>
+          </div>
+          <p class="hint-line" data-i18n="tap_proxy_note">
+            기본값 OFF. 활성화하면 127.0.0.1:17421에서 로컬 LLM의 토큰 단위 Raw CoT와 KV 캐시 적중률을 중계합니다. 클라우드 OAuth 도메인은 프록시하지 않습니다.
+          </p>
+          <div id="proxySnippets" class="code-box"></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <h3 data-i18n="local_models_title">로드된 · 설치된 로컬 모델(Gemma/Qwen/커스텀) &amp; RAM 스필</h3>
+        </div>
+        <div id="localModelsList" class="table-wrap"></div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <h3 data-i18n="proc_mem_title">감지된 에디터 · 앱 · 터미널 · 로컬 AI 메모리 (RAM + PDH VRAM)</h3>
+        </div>
+        <div id="processTableWrap" class="table-wrap"></div>
+      </div>
+    </section>
+
+    <!-- TAB 6: MODULES / SKILLS / PLUGINS / MCP (LEFT LEDs) -->
+    <section id="tab-modules" class="tab-panel" role="tabpanel" aria-labelledby="tabbtn-modules">
+      <div class="card">
+        <div class="card-header">
+          <h3 data-i18n="modules_title">스킬 · 플러그인 · 서브에이전트 · MCP 서버 (좌측 상태 LED)</h3>
+          <input id="moduleFilterInput" class="text-input" placeholder="이름·생태계 검색..." />
+        </div>
+        <div id="inventorySummaryBar" class="chips-row" style="margin-bottom:12px"></div>
+        <div id="inventorySplitWrap"></div>
+      </div>
+    </section>
+
+    <!-- TAB 7: API BALANCES & SETTINGS / HOOKS -->
+    <section id="tab-keys" class="tab-panel" role="tabpanel" aria-labelledby="tabbtn-keys">
+      <div class="card">
+        <div class="card-header">
+          <h3 data-i18n="api_balance_title">API 키 잔액 · Admin 비용 · 선불 예산 원장 (Windows DPAPI 암호화 저장)</h3>
+        </div>
+        <p class="hint-line" data-i18n="api_balance_note">
+          입력한 API 키는 Windows DPAPI(현재 사용자 전용)로 암호화되어 저장되며 디스크에 평문으로 남지 않습니다.
+        </p>
+        <div id="apiBalanceGrid" class="balance-grid"></div>
+      </div>
+
+      <div class="two-col">
+        <div class="card">
+          <div class="card-header">
+            <h3 data-i18n="hooks_title">실시간 HTTP Hooks &amp; OpenTelemetry 연동 스니펫</h3>
+          </div>
+          <div id="hooksGuide" class="stack-list"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <h3 data-i18n="lan_title">구독 플랜 등급 · 환경 설정 &amp; LAN 뷰</h3>
+          </div>
+          <div id="settingsForm" class="stack-list"></div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <div id="helpModal" class="help-modal hidden" role="dialog" aria-modal="true" aria-labelledby="helpModalTitle"></div>
+  <script src="/app.js"></script>
+</body>
+</html>
